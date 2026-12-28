@@ -35,9 +35,9 @@ export default function Home(){
   const admins=(rows??[]).filter((x:any)=>x.role==="admin").map((x:any)=>x.trip_id);
   if(admins.length){const {data:p}=await supabase.from("trip_join_requests").select("id,trip_id,full_name,requested_at").in("trip_id",admins).eq("status","pending").order("requested_at");setRequests(p??[])}else setRequests([]);
  }
- async function loadTrip(t:Trip){
-  setActiveTrip(t);setTab("expenses");setMessage("");
-  if(typeof window!=="undefined"){window.localStorage.setItem("tripsplit-active-trip",t.id);window.localStorage.setItem("tripsplit-active-tab","expenses")}
+ async function loadTrip(t:Trip,preserveTab=false){
+  setActiveTrip(t);if(!preserveTab)setTab("expenses");setMessage("");
+  if(typeof window!=="undefined"){window.localStorage.setItem("tripsplit-active-trip",t.id);if(!preserveTab)window.localStorage.setItem("tripsplit-active-tab","expenses")}
   const [m,e,s,st,a]=await Promise.all([
    supabase.from("trip_members").select("user_id,role,profiles(full_name)").eq("trip_id",t.id),
    supabase.from("expenses").select("*").eq("trip_id",t.id).order("expense_date",{ascending:false}),
@@ -55,12 +55,19 @@ export default function Home(){
   navigator.serviceWorker.register("/sw.js").catch(error=>console.error("TripSplit service worker registration failed",error));
  },[]);
  useEffect(()=>{
+  if(!session?.user?.id)return;
+  const channel=supabase.channel(`my-trip-memberships-${session.user.id}`)
+   .on("postgres_changes",{event:"*",schema:"public",table:"trip_members",filter:`user_id=eq.${session.user.id}`},()=>{void refresh()})
+   .subscribe();
+  return()=>{void supabase.removeChannel(channel)};
+ },[session?.user?.id]);
+ useEffect(()=>{
   if(!session?.user?.id||!activeTrip?.id)return;
   let timer:ReturnType<typeof setTimeout>|null=null;
   let disposed=false;
   const reload=()=>{
    if(timer)clearTimeout(timer);
-   timer=setTimeout(()=>{if(!disposed)void loadTrip(activeTrip)},500);
+   timer=setTimeout(()=>{if(!disposed)void loadTrip(activeTrip,true)},500);
   };
   const channel=supabase.channel(`trip-live-${activeTrip.id}-${session.user.id}`)
    .on("postgres_changes",{event:"*",schema:"public",table:"expenses",filter:`trip_id=eq.${activeTrip.id}`},reload)
