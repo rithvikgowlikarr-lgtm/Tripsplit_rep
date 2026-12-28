@@ -46,11 +46,12 @@ export default function Home() {
   async function createTrip(e:React.FormEvent) {
     e.preventDefault(); if(!session) return; setBusy(true);
     try {
+      const tripId=crypto.randomUUID();
       const inviteCode=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b%32]).join("");
-      const {data:trip,error}=await supabase.from("trips").insert({name:tripName,destination,currency:"INR",created_by:session.user.id,invite_code:inviteCode}).select().single();
+      const {error}=await supabase.from("trips").insert({id:tripId,name:tripName,destination,currency:"INR",created_by:session.user.id,invite_code:inviteCode});
       if(error) throw error;
-      const {error:memberError}=await supabase.from("trip_members").insert({trip_id:trip.id,user_id:session.user.id,role:"admin"});
-      if(memberError) throw memberError;
+      const {error:memberError}=await supabase.from("trip_members").insert({trip_id:tripId,user_id:session.user.id,role:"admin"});
+      if(memberError) { await supabase.from("trips").delete().eq("id",tripId); throw memberError; }
       setNewTrip(false); setTripName(""); setDestination(""); notify("Trip created. Share its invite code with your group."); await refresh();
     } catch(err:any) {notify(err.message||"Could not create trip.");}
     finally {setBusy(false);}
