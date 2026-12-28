@@ -50,6 +50,29 @@ export default function Home(){
   if(mine.length&&!paidBy)setPaidBy(mine[0]);
  }
  useEffect(()=>{refresh();const {data:{subscription}}=supabase.auth.onAuthStateChange(()=>{refresh()});return()=>subscription.unsubscribe()},[]);
+ useEffect(()=>{
+  if(typeof window==="undefined"||!("serviceWorker" in navigator))return;
+  navigator.serviceWorker.register("/sw.js").catch(error=>console.error("TripSplit service worker registration failed",error));
+ },[]);
+ useEffect(()=>{
+  if(!session?.user?.id||!activeTrip?.id)return;
+  let timer:ReturnType<typeof setTimeout>|null=null;
+  let disposed=false;
+  const reload=()=>{
+   if(timer)clearTimeout(timer);
+   timer=setTimeout(()=>{if(!disposed)void loadTrip(activeTrip)},500);
+  };
+  const channel=supabase.channel(`trip-live-${activeTrip.id}-${session.user.id}`)
+   .on("postgres_changes",{event:"*",schema:"public",table:"expenses",filter:`trip_id=eq.${activeTrip.id}`},reload)
+   .on("postgres_changes",{event:"*",schema:"public",table:"settlements",filter:`trip_id=eq.${activeTrip.id}`},reload)
+   .on("postgres_changes",{event:"*",schema:"public",table:"activity_logs",filter:`trip_id=eq.${activeTrip.id}`},reload)
+   .subscribe();
+  return()=>{
+   disposed=true;
+   if(timer)clearTimeout(timer);
+   void supabase.removeChannel(channel);
+  };
+ },[activeTrip?.id,session?.user?.id]);
  async function submitAuth(e:React.FormEvent){
   e.preventDefault();setBusy(true);setMessage("");setIssuedCode("");
   try{
