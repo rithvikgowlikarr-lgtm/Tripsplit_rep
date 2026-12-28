@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Copy, LogOut, Plus, Plane, Users, Wallet, Clock3, Receipt, Scale, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, LogOut, Plus, Plane, Users, Wallet, Clock3, Receipt, Scale, X, RefreshCw } from "lucide-react";
 import { accessAction, supabase } from "@/lib/supabase";
 
 type Trip={id:string;name:string;destination:string|null;currency:string;invite_code:string;start_date:string|null;end_date:string|null};
@@ -22,16 +22,21 @@ export default function Home(){
  const [title,setTitle]=useState(""),[amount,setAmount]=useState(""),[category,setCategory]=useState("food"),[paidBy,setPaidBy]=useState(""),[expenseDate,setExpenseDate]=useState(today()),[splitType,setSplitType]=useState("equal"),[selected,setSelected]=useState<string[]>([]),[splitValues,setSplitValues]=useState<Record<string,string>>({});
  const [settleFrom,setSettleFrom]=useState(""),[settleTo,setSettleTo]=useState(""),[settleAmount,setSettleAmount]=useState(""),[settleMethod,setSettleMethod]=useState("upi");
  const [resetCode,setResetCode]=useState("");
+ const [refreshing,setRefreshing]=useState(false);
  const notify=(s:string)=>setMessage(s);
  async function refresh(){
   const {data:{session:s}}=await supabase.auth.getSession();setSession(s);if(!s)return;
   const {data:rows}=await supabase.from("trip_members").select("trip_id,role,trips(id,name,destination,currency,invite_code,start_date,end_date)").eq("user_id",s.user.id);
   const list=(rows??[]).map((x:any)=>x.trips).filter(Boolean) as Trip[];setTrips(list);
+  const preferredId=typeof window!=="undefined"?window.localStorage.getItem("tripsplit-active-trip"):null;
+  const preferredTrip=list.find(t=>t.id===preferredId);
+  if(preferredTrip){await loadTrip(preferredTrip);const savedTab=window.localStorage.getItem("tripsplit-active-tab");if(savedTab&&["expenses","balances","activity","members"].includes(savedTab))setTab(savedTab as any)}
   const admins=(rows??[]).filter((x:any)=>x.role==="admin").map((x:any)=>x.trip_id);
   if(admins.length){const {data:p}=await supabase.from("trip_join_requests").select("id,trip_id,full_name,requested_at").in("trip_id",admins).eq("status","pending").order("requested_at");setRequests(p??[])}else setRequests([]);
  }
  async function loadTrip(t:Trip){
   setActiveTrip(t);setTab("expenses");setMessage("");
+  if(typeof window!=="undefined")window.localStorage.setItem("tripsplit-active-trip",t.id);
   const [m,e,s,st,a]=await Promise.all([
    supabase.from("trip_members").select("user_id,role,profiles(full_name)").eq("trip_id",t.id),
    supabase.from("expenses").select("*").eq("trip_id",t.id).order("expense_date",{ascending:false}),
@@ -117,8 +122,10 @@ export default function Home(){
    setShowSettle(false);setSettleAmount("");notify("Settlement recorded.");await loadTrip(activeTrip);
   }catch(err:any){notify(err.message||"Could not record settlement.")}finally{setBusy(false)}
  }
- async function signOut(){await supabase.auth.signOut();setSession(null);setTrips([]);setRequests([]);setActiveTrip(null)}
+ async function signOut(){await supabase.auth.signOut();if(typeof window!=="undefined"){window.localStorage.removeItem("tripsplit-active-trip");window.localStorage.removeItem("tripsplit-active-tab")}setSession(null);setTrips([]);setRequests([]);setActiveTrip(null)}
+ async function refreshCurrentPage(){setRefreshing(true);try{await refresh();setMessage("Latest trip data loaded.")}catch(err:any){setMessage(err.message||"Could not refresh data.")}finally{setRefreshing(false)}}
  const tabs=[{id:"expenses",label:"Expenses",icon:Receipt},{id:"balances",label:"Balances",icon:Scale},{id:"activity",label:"Activity",icon:Clock3},{id:"members",label:"Members",icon:Users}] as const;
+ useEffect(()=>{if(typeof window!=="undefined")window.localStorage.setItem("tripsplit-active-tab",tab)},[tab]);
  if(!session)return <main className="shell min-h-screen flex items-center justify-center p-5"><section className="panel w-full max-w-md p-7 sm:p-9">
   <div className="flex items-center gap-3 mb-8"><div className="rounded-2xl bg-[#e7f1e9] p-3 text-[#1f6a43]"><Plane/></div><div><div className="text-xl font-bold">TripSplit</div><div className="text-xs muted">Travel together. Settle fairly.</div></div></div>
   <p className="text-sm font-semibold text-[#4e8060] mb-2">YOUR TRIPS, IN SYNC</p><h1 className="text-3xl font-bold mb-2">{mode==="create"?"Create your account":mode==="join"?"Join a trip":"Welcome back"}</h1>
@@ -140,7 +147,7 @@ export default function Home(){
     {requests.length>0&&<section className="panel p-5 mb-7"><div className="flex items-center gap-2 font-bold mb-4"><Users size={18}/>Join requests <span className="text-xs rounded-full bg-[#eaf3ec] px-2 py-1">{requests.length}</span></div>{requests.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0ed] pt-3 mt-3"><div><b>{r.full_name}</b><div className="text-xs muted">Requested {new Date(r.requested_at).toLocaleString()}</div></div><div className="flex gap-2"><button className="secondary text-sm" disabled={busy} onClick={()=>review(r.id,"rejected")}>Reject</button><button className="primary text-sm" disabled={busy} onClick={()=>review(r.id,"approved")}>Approve</button></div></div>)}</section>}
     <div className="flex items-center justify-between mb-4"><h2 className="text-xl font-bold">Your trips</h2><span className="muted text-sm">{trips.length} trips</span></div>
     {trips.length===0?<div className="panel p-10 text-center"><div className="mx-auto mb-4 w-fit rounded-2xl bg-[#eaf3ec] p-4 text-[#1f6a43]"><Plane size={26}/></div><h3 className="font-bold text-lg">Your next trip starts here</h3><p className="muted text-sm mt-2 mb-5">Create a trip or ask a friend for an invite code.</p><button className="primary" onClick={()=>setNewTrip(true)}>Create your first trip</button></div>:<div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{trips.map(t=><button key={t.id} onClick={()=>loadTrip(t)} className="panel p-5 text-left hover:-translate-y-0.5 transition"><div className="flex justify-between"><div className="rounded-xl bg-[#eaf3ec] p-3 text-[#1f6a43]"><Plane/></div><ArrowRight size={18} className="muted"/></div><h3 className="text-lg font-bold mt-5">{t.name}</h3><p className="muted text-sm mt-1">{t.destination||"Destination not set"}</p><div className="mt-5 pt-4 border-t border-[#edf0ed] flex justify-between text-xs muted"><span>{t.currency}</span><span>Invite: {t.invite_code}</span></div></button>)}</div>}
-   </>:<><button className="muted flex items-center gap-2 text-sm mb-5" onClick={()=>setActiveTrip(null)}><ArrowLeft size={16}/>All trips</button>
+   </>:<><button className="muted flex items-center gap-2 text-sm mb-5" onClick={()=>{setActiveTrip(null);if(typeof window!=="undefined")window.localStorage.removeItem("tripsplit-active-trip")}}><ArrowLeft size={16}/>All trips</button>
     <section className="panel p-6 sm:p-8 mb-6"><div className="flex flex-wrap justify-between gap-4"><div><p className="text-xs font-bold text-[#4e8060] tracking-widest">TRIP WORKSPACE</p><h1 className="text-3xl font-bold mt-2">{activeTrip.name}</h1><p className="muted mt-1">{activeTrip.destination||"Destination not set"} · {members.length} members</p></div><div className="text-right"><div className="text-xs muted mb-2">TRIP INVITE CODE</div><div className="flex gap-2 items-center"><code className="font-bold tracking-widest text-lg">{activeTrip.invite_code}</code><button className="secondary !p-2" onClick={()=>navigator.clipboard.writeText(activeTrip.invite_code)}><Copy size={15}/></button></div></div></div>
      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-6"><div className="rounded-2xl bg-[#f0f5f0] p-4"><div className="text-xs muted">Total expenses</div><div className="text-xl font-bold mt-1">{money(expenses.reduce((a,e)=>a+Number(e.amount),0),activeTrip.currency)}</div></div><div className="rounded-2xl bg-[#f0f5f0] p-4"><div className="text-xs muted">Your net balance</div><div className="text-xl font-bold mt-1">{money(balances[session.user.id]||0,activeTrip.currency)}</div></div><div className="rounded-2xl bg-[#f0f5f0] p-4 col-span-2 sm:col-span-1"><div className="text-xs muted">Recorded expenses</div><div className="text-xl font-bold mt-1">{expenses.length}</div></div></div>
     </section>
@@ -160,6 +167,7 @@ export default function Home(){
     <div className="text-sm font-semibold">Included members</div>{members.map(m=><label key={m.user_id} className="flex items-center gap-2 text-sm py-1"><input type="checkbox" checked={selected.includes(m.user_id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,m.user_id]:prev.filter(x=>x!==m.user_id))}/><span className="flex-1">{m.profiles?.full_name||"Member"}</span>{splitType!=="equal"&&selected.includes(m.user_id)&&<input className="field !w-28 !py-2" type="number" min="0" step="0.01" placeholder={splitType==="exact"?"Amount":splitType==="percentage"?"%":"Weight"} value={splitValues[m.user_id]||""} onChange={e=>setSplitValues(v=>({...v,[m.user_id]:e.target.value}))}/>}</label>)}
     {amount&&selected.length>0&&<div className="rounded-xl bg-[#f0f5f0] p-3 text-sm"><b>Estimated split</b>{(()=>{try{const vals=buildAmounts(Number(amount),selected);return selected.map((id,i)=><div key={id} className="flex justify-between mt-1"><span>{memberName(id)}</span><span>{money(vals[i],activeTrip.currency)}</span></div>)}catch(err:any){return <p className="text-[#b45335] mt-1">{err.message}</p>}})()}</div>}
    </div><div className="flex gap-2 mt-5"><button type="button" className="secondary flex-1" onClick={()=>setShowExpense(false)}>Cancel</button><button className="primary flex-1" disabled={busy}>{busy?"Saving…":"Save expense"}</button></div></form></div>}
+  <button type="button" onClick={refreshCurrentPage} disabled={refreshing||busy} aria-label="Refresh current page" title="Refresh current page" className="fixed bottom-5 right-5 z-40 rounded-full bg-[#1f6a43] text-white shadow-xl w-14 h-14 flex items-center justify-center hover:bg-[#185737] disabled:opacity-60"><RefreshCw size={21} className={refreshing?"animate-spin":""}/></button>
   {showSettle&&activeTrip&&<div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"><form onSubmit={addSettlement} className="panel p-6 w-full max-w-md"><div className="flex justify-between mb-4"><h2 className="text-2xl font-bold">Record settlement</h2><button type="button" onClick={()=>setShowSettle(false)}><X/></button></div><div className="space-y-3"><select className="field" value={settleFrom} onChange={e=>setSettleFrom(e.target.value)} required><option value="">Paid by</option>{members.map(m=><option key={m.user_id} value={m.user_id}>{m.profiles?.full_name}</option>)}</select><select className="field" value={settleTo} onChange={e=>setSettleTo(e.target.value)} required><option value="">Paid to</option>{members.map(m=><option key={m.user_id} value={m.user_id}>{m.profiles?.full_name}</option>)}</select><input className="field" type="number" min="0.01" step="0.01" placeholder="Amount" value={settleAmount} onChange={e=>setSettleAmount(e.target.value)} required/><select className="field" value={settleMethod} onChange={e=>setSettleMethod(e.target.value)}><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank">Bank transfer</option></select></div><div className="flex gap-2 mt-5"><button type="button" className="secondary flex-1" onClick={()=>setShowSettle(false)}>Cancel</button><button className="primary flex-1" disabled={busy}>Save settlement</button></div></form></div>}
  </main>;
 }
