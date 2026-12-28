@@ -21,6 +21,7 @@ export default function Home(){
  const [showExpense,setShowExpense]=useState(false),[showSettle,setShowSettle]=useState(false);
  const [title,setTitle]=useState(""),[amount,setAmount]=useState(""),[category,setCategory]=useState("food"),[paidBy,setPaidBy]=useState(""),[expenseDate,setExpenseDate]=useState(today()),[splitType,setSplitType]=useState("equal"),[selected,setSelected]=useState<string[]>([]),[splitValues,setSplitValues]=useState<Record<string,string>>({});
  const [settleFrom,setSettleFrom]=useState(""),[settleTo,setSettleTo]=useState(""),[settleAmount,setSettleAmount]=useState(""),[settleMethod,setSettleMethod]=useState("upi");
+ const [resetCode,setResetCode]=useState("");
  const notify=(s:string)=>setMessage(s);
  async function refresh(){
   const {data:{session:s}}=await supabase.auth.getSession();setSession(s);if(!s)return;
@@ -62,6 +63,17 @@ export default function Home(){
  }
  async function review(id:string,decision:"approved"|"rejected"){
   setBusy(true);try{const {data:{session:s}}=await supabase.auth.getSession();const d=await accessAction({action:"review-request",requestId:id,decision,token:s?.access_token||""});if(d.code)setIssuedCode(d.code);notify(d.message);await refresh()}catch(err:any){notify(err.message||"Could not review request.")}finally{setBusy(false)}
+ }
+ async function resetMemberCode(member:Member){
+  if(!activeTrip||member.user_id===session.user.id)return;
+  const confirmed=window.confirm(`Reset the personal access code for ${member.profiles?.full_name||"this member"}? Their old code will stop working for future sign-ins.`);
+  if(!confirmed)return;
+  setBusy(true);setResetCode("");setMessage("");
+  try{
+   const {data:{session:s}}=await supabase.auth.getSession();
+   const d=await accessAction({action:"reset-member-code",tripId:activeTrip.id,memberUserId:member.user_id,token:s?.access_token||""});
+   setResetCode(d.code);notify(`New personal code generated for ${member.profiles?.full_name||"member"}. Share it privately.`);
+  }catch(err:any){notify(err.message||"Could not reset access code.")}finally{setBusy(false)}
  }
  function memberName(id:string){return members.find(m=>m.user_id===id)?.profiles?.full_name||"Member"}
  const balances=useMemo(()=>{
@@ -140,7 +152,7 @@ export default function Home(){
      <div className="grid sm:grid-cols-2 gap-3 mb-6">{members.map(m=><div key={m.user_id} className="panel p-4 flex justify-between items-center"><div className="font-semibold">{m.profiles?.full_name||"Member"}{m.user_id===session.user.id?" (you)":""}<div className="text-xs muted capitalize">{m.role}</div></div><div className={balances[m.user_id]>=0?"text-[#1f6a43] font-bold":"text-[#b45335] font-bold"}>{money(balances[m.user_id]||0,activeTrip.currency)}</div></div>)}</div>
      <div className="panel p-5"><h3 className="font-bold mb-3">Suggested settlements</h3>{transfers.length===0?<p className="muted text-sm">Everyone is settled up.</p>:transfers.map((t,i)=><div key={i} className="flex flex-wrap justify-between items-center gap-2 border-t border-[#edf0ed] py-3"><div className="text-sm"><b>{memberName(t.from)}</b><span className="muted"> pays </span><b>{memberName(t.to)}</b></div><b>{money(t.amount,activeTrip.currency)}</b></div>)}</div></>}
     {tab==="activity"&&<><h2 className="text-xl font-bold mb-4">Activity</h2><div className="panel p-5">{activity.length===0?<p className="muted text-sm">No activity recorded yet.</p>:activity.map(a=><div key={a.id} className="border-b last:border-0 border-[#edf0ed] py-3"><div className="font-semibold text-sm">{a.description||a.action}</div><div className="text-xs muted mt-1">{memberName(a.actor_id)} · {new Date(a.created_at).toLocaleString()}</div></div>)}</div></>}
-    {tab==="members"&&<><h2 className="text-xl font-bold mb-4">Members</h2><div className="panel p-5">{members.map(m=><div key={m.user_id} className="flex justify-between items-center py-3 border-b last:border-0 border-[#edf0ed]"><div className="font-semibold">{m.profiles?.full_name||"Member"}{m.user_id===session.user.id?" (you)":""}</div><span className="text-xs rounded-full bg-[#eaf3ec] px-3 py-1 capitalize">{m.role}</span></div>)}</div></>}
+    {tab==="members"&&<><h2 className="text-xl font-bold mb-2">Members</h2><p className="muted text-sm mb-4">Trip admins can issue a new personal access code if a member forgets theirs. Existing codes are never displayed.</p>{resetCode&&<div className="panel p-4 mb-4 border border-[#b8d8c0]"><div className="text-xs font-bold text-[#27623e] mb-2">NEW PERSONAL ACCESS CODE — SHOW ONCE</div><div className="flex items-center justify-between gap-3"><code className="text-lg font-bold tracking-widest break-all">{resetCode}</code><button className="secondary" onClick={()=>navigator.clipboard.writeText(resetCode)}><Copy size={15}/></button></div><p className="text-xs muted mt-2">Share privately with this member. It will not be shown again.</p></div>}<div className="panel p-5">{members.map(m=><div key={m.user_id} className="flex flex-wrap justify-between items-center gap-3 py-3 border-b last:border-0 border-[#edf0ed]"><div className="font-semibold">{m.profiles?.full_name||"Member"}{m.user_id===session.user.id?" (you)":""}<div className="text-xs muted capitalize">{m.role}</div></div>{m.user_id!==session.user.id&&<button className="secondary text-sm" disabled={busy||members.find(x=>x.user_id===session.user.id)?.role!=="admin"} onClick={()=>resetMemberCode(m)}>Reset access code</button>}</div>)}</div></>}
    </>}
   </div>
   {newTrip&&<div className="fixed inset-0 z-20 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4"><form onSubmit={createTrip} className="panel p-6 w-full max-w-md"><div className="flex justify-between"><h2 className="text-2xl font-bold mb-2">Create a trip</h2><button type="button" onClick={()=>setNewTrip(false)}><X/></button></div><p className="muted text-sm mb-5">Your account will become the trip admin.</p><div className="space-y-3"><input className="field" placeholder="Trip name (e.g. Goa getaway)" value={tripName} onChange={e=>setTripName(e.target.value)} required/><input className="field" placeholder="Destination" value={destination} onChange={e=>setDestination(e.target.value)}/></div><div className="flex gap-2 mt-5"><button type="button" className="secondary flex-1" onClick={()=>setNewTrip(false)}>Cancel</button><button className="primary flex-1" disabled={busy}>Create trip</button></div></form></div>}
