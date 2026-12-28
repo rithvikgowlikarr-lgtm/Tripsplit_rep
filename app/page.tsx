@@ -66,6 +66,7 @@ export default function Home(){
    .on("postgres_changes",{event:"*",schema:"public",table:"expenses",filter:`trip_id=eq.${activeTrip.id}`},reload)
    .on("postgres_changes",{event:"*",schema:"public",table:"settlements",filter:`trip_id=eq.${activeTrip.id}`},reload)
    .on("postgres_changes",{event:"*",schema:"public",table:"activity_logs",filter:`trip_id=eq.${activeTrip.id}`},reload)
+   .on("postgres_changes",{event:"*",schema:"public",table:"trip_members",filter:`trip_id=eq.${activeTrip.id}`},reload)
    .subscribe();
   return()=>{
    disposed=true;
