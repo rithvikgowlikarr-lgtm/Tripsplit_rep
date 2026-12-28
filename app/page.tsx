@@ -29,14 +29,15 @@ export default function Home(){
   const {data:rows}=await supabase.from("trip_members").select("trip_id,role,trips(id,name,destination,currency,invite_code,start_date,end_date)").eq("user_id",s.user.id);
   const list=(rows??[]).map((x:any)=>x.trips).filter(Boolean) as Trip[];setTrips(list);
   const preferredId=typeof window!=="undefined"?window.localStorage.getItem("tripsplit-active-trip"):null;
+  const savedTab=typeof window!=="undefined"?window.localStorage.getItem("tripsplit-active-tab"):null;
   const preferredTrip=list.find(t=>t.id===preferredId);
-  if(preferredTrip){await loadTrip(preferredTrip);const savedTab=window.localStorage.getItem("tripsplit-active-tab");if(savedTab&&["expenses","balances","activity","members"].includes(savedTab))setTab(savedTab as any)}
+  if(preferredTrip){await loadTrip(preferredTrip);if(savedTab&&["expenses","balances","activity","members"].includes(savedTab))setTab(savedTab as any)}
   const admins=(rows??[]).filter((x:any)=>x.role==="admin").map((x:any)=>x.trip_id);
   if(admins.length){const {data:p}=await supabase.from("trip_join_requests").select("id,trip_id,full_name,requested_at").in("trip_id",admins).eq("status","pending").order("requested_at");setRequests(p??[])}else setRequests([]);
  }
  async function loadTrip(t:Trip){
   setActiveTrip(t);setTab("expenses");setMessage("");
-  if(typeof window!=="undefined")window.localStorage.setItem("tripsplit-active-trip",t.id);
+  if(typeof window!=="undefined"){window.localStorage.setItem("tripsplit-active-trip",t.id);window.localStorage.setItem("tripsplit-active-tab","expenses")}
   const [m,e,s,st,a]=await Promise.all([
    supabase.from("trip_members").select("user_id,role,profiles(full_name)").eq("trip_id",t.id),
    supabase.from("expenses").select("*").eq("trip_id",t.id).order("expense_date",{ascending:false}),
@@ -125,7 +126,7 @@ export default function Home(){
  async function signOut(){await supabase.auth.signOut();if(typeof window!=="undefined"){window.localStorage.removeItem("tripsplit-active-trip");window.localStorage.removeItem("tripsplit-active-tab")}setSession(null);setTrips([]);setRequests([]);setActiveTrip(null)}
  async function refreshCurrentPage(){setRefreshing(true);try{await refresh();setMessage("Latest trip data loaded.")}catch(err:any){setMessage(err.message||"Could not refresh data.")}finally{setRefreshing(false)}}
  const tabs=[{id:"expenses",label:"Expenses",icon:Receipt},{id:"balances",label:"Balances",icon:Scale},{id:"activity",label:"Activity",icon:Clock3},{id:"members",label:"Members",icon:Users}] as const;
- useEffect(()=>{if(typeof window!=="undefined")window.localStorage.setItem("tripsplit-active-tab",tab)},[tab]);
+
  if(!session)return <main className="shell min-h-screen flex items-center justify-center p-5"><section className="panel w-full max-w-md p-7 sm:p-9">
   <div className="flex items-center gap-3 mb-8"><div className="rounded-2xl bg-[#e7f1e9] p-3 text-[#1f6a43]"><Plane/></div><div><div className="text-xl font-bold">TripSplit</div><div className="text-xs muted">Travel together. Settle fairly.</div></div></div>
   <p className="text-sm font-semibold text-[#4e8060] mb-2">YOUR TRIPS, IN SYNC</p><h1 className="text-3xl font-bold mb-2">{mode==="create"?"Create your account":mode==="join"?"Join a trip":"Welcome back"}</h1>
@@ -151,7 +152,7 @@ export default function Home(){
     <section className="panel p-6 sm:p-8 mb-6"><div className="flex flex-wrap justify-between gap-4"><div><p className="text-xs font-bold text-[#4e8060] tracking-widest">TRIP WORKSPACE</p><h1 className="text-3xl font-bold mt-2">{activeTrip.name}</h1><p className="muted mt-1">{activeTrip.destination||"Destination not set"} · {members.length} members</p></div><div className="text-right"><div className="text-xs muted mb-2">TRIP INVITE CODE</div><div className="flex gap-2 items-center"><code className="font-bold tracking-widest text-lg">{activeTrip.invite_code}</code><button className="secondary !p-2" onClick={()=>navigator.clipboard.writeText(activeTrip.invite_code)}><Copy size={15}/></button></div></div></div>
      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-6"><div className="rounded-2xl bg-[#f0f5f0] p-4"><div className="text-xs muted">Total expenses</div><div className="text-xl font-bold mt-1">{money(expenses.reduce((a,e)=>a+Number(e.amount),0),activeTrip.currency)}</div></div><div className="rounded-2xl bg-[#f0f5f0] p-4"><div className="text-xs muted">Your net balance</div><div className="text-xl font-bold mt-1">{money(balances[session.user.id]||0,activeTrip.currency)}</div></div><div className="rounded-2xl bg-[#f0f5f0] p-4 col-span-2 sm:col-span-1"><div className="text-xs muted">Recorded expenses</div><div className="text-xl font-bold mt-1">{expenses.length}</div></div></div>
     </section>
-    <div className="flex gap-2 overflow-x-auto pb-2 mb-5">{tabs.map(t=><button key={t.id} onClick={()=>setTab(t.id)} className={tab===t.id?"primary flex items-center gap-2 whitespace-nowrap":"secondary flex items-center gap-2 whitespace-nowrap"}><t.icon size={16}/>{t.label}</button>)}</div>
+    <div className="flex gap-2 overflow-x-auto pb-2 mb-5">{tabs.map(t=><button key={t.id} onClick={()=>{setTab(t.id);if(typeof window!=="undefined")window.localStorage.setItem("tripsplit-active-tab",t.id)}} className={tab===t.id?"primary flex items-center gap-2 whitespace-nowrap":"secondary flex items-center gap-2 whitespace-nowrap"}><t.icon size={16}/>{t.label}</button>)}</div>
     {message&&<div className="panel p-4 mb-5 text-sm">{message}</div>}
     {tab==="expenses"&&<><div className="flex justify-between items-center mb-4"><h2 className="text-xl font-bold">Expenses</h2><button className="primary flex items-center gap-2" onClick={()=>{setSelected(members.map(m=>m.user_id));setPaidBy(session.user.id);setShowExpense(true)}}><Plus size={17}/>Add expense</button></div>
      {expenses.length===0?<div className="panel p-10 text-center"><Wallet size={28} className="mx-auto text-[#4e8060]"/><h3 className="font-bold mt-3">No expenses yet</h3><p className="muted text-sm mt-1">Add the first shared cost for this trip.</p></div>:<div className="space-y-3">{expenses.map(e=><div key={e.id} className="panel p-5 flex flex-wrap justify-between gap-3"><div><div className="font-bold">{e.title}</div><div className="text-xs muted mt-1 capitalize">{e.category} · {new Date(e.expense_date+"T00:00:00").toLocaleDateString()} · Paid by {memberName(e.paid_by)}</div><div className="text-xs muted mt-1">{e.split_type} split</div></div><div className="text-lg font-bold">{money(Number(e.amount),activeTrip.currency)}</div></div>)}</div>}</>}
