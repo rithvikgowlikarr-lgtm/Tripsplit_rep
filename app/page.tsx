@@ -172,7 +172,7 @@ export default function Home(){
   e.preventDefault();if(!activeTrip||!session)return;setBusy(true);
   try{
    const total=Number(amount),ids=selected.filter(id=>members.some(m=>m.user_id===id));
-   if(!title.trim()||!Number.isFinite(total)||total<=0||!ids.length||!ids.includes(paidBy))throw new Error("Complete the expense details and select the payer and participants.");
+   if(!title.trim()||!Number.isFinite(total)||total<=0||!ids.length||!members.some(m=>m.user_id===paidBy))throw new Error("Complete the expense details and select the payer and participants.");
    const values=buildAmounts(total,ids);
    const payload=ids.map((id,i)=>({expense_id:editingExpenseId||"",user_id:id,amount:values[i],ratio:splitType==="equal"?1:Number(splitValues[id]||1)}));
    if(editingExpenseId){
